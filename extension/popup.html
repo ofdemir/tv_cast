@@ -13,6 +13,8 @@
   #srvState.ok { color: var(--ok); } #srvState.bad { color: var(--bad); }
   main { padding: 10px 14px 14px; }
   .page { color: var(--dim); margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .listhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 24px; }
+  .listhead > span { color: var(--dim); font-size: 12px; }
   .item { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
   .item .top { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
   .tag { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: #2b303c; }
@@ -21,6 +23,8 @@
   .path { color: var(--dim); font-size: 11px; word-break: break-all; max-height: 30px; overflow: hidden; margin-bottom: 8px; }
   button { font: inherit; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer; background: #2b303c; color: var(--fg); }
   button.primary { background: var(--accent); color: #1a1300; font-weight: 700; width: 100%; }
+  button.danger { background: transparent; border: 1px solid var(--line); color: var(--bad); font-size: 12px; padding: 4px 8px; }
+  button.danger:hover { background: #2b303c; }
   button:disabled { opacity: .5; }
   .empty { color: var(--dim); padding: 6px 0 10px; }
   .msg { margin-top: 8px; } .msg.err { color: var(--bad); } .msg.ok { color: var(--ok); }
@@ -34,6 +38,10 @@
 <header><h1>📺 TV Cast</h1><span id="srvState">…</span></header>
 <main>
   <div class="page" id="page"></div>
+  <div class="listhead" id="listhead" hidden>
+    <span>Bulunan videolar</span>
+    <button id="clearList" class="danger" title="Bu sekmede keşfedilen video listesini temizle">🧹 Listeyi temizle</button>
+  </div>
   <div id="list"></div>
   <button id="sendPage" style="width:100%">Sayfa linkini gönder (sunucu çözsün)</button>
   <div class="msg" id="msg"></div>

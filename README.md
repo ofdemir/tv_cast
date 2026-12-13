@@ -71,7 +71,8 @@ Kurulum: Chrome → `chrome://extensions` → sağ üstte **Geliştirici modu** 
 Kullanım: sitede videoyu oynatmaya başlat → simgede sayı rozeti çıkar → simgeye tıkla →
 **📺 TV'ye gönder**. Sunucu adresi popup'taki "Sunucu adresi" bölümünden değiştirilir
 (Pi'ye geçince `http://<pi-ip>`). Kontrol yine telefondaki kumandadan yapılır; kaldığın yer
-sayfa adresine göre hatırlanır.
+sayfa adresine göre hatırlanır. Listede biriken linkler işe yaramazsa **🧹 Listeyi temizle** ile
+o sekmenin keşfedilmiş video listesini sıfırlayabilirsin (rozet de temizlenir).
 
 Gelişmiş: bazı gömülü oynatıcılar belirli bir `Referer` ister; kumandadaki "Gelişmiş" alanından verilebilir.
 Doğrudan `.m3u8` / `.mp4` linkleri yt-dlp'ye uğramadan oynatılır.

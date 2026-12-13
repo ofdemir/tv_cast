@@ -40,6 +40,7 @@ async function cast(body) {
 function render(items) {
   const hls = items.filter((x) => x.kind === 'hls');
   const shown = (hls.length ? hls : items.filter((x) => x.kind === 'native')).slice().reverse();
+  $('listhead').hidden = !shown.length;
   const list = $('list');
   list.textContent = '';
   if (!shown.length) {
@@ -70,6 +71,18 @@ function render(items) {
   });
 }
 
+async function clearList() {
+  if (!tab) return;
+  try {
+    await chrome.storage.session.remove('tab:' + tab.id);
+    chrome.action.setBadgeText({ tabId: tab.id, text: '' });
+    render([]);
+    setMsg('Liste temizlendi', 'ok');
+  } catch (e) {
+    setMsg('Liste temizlenemedi', 'err');
+  }
+}
+
 async function init() {
   const st = await chrome.storage.sync.get('server');
   server = (st.server || DEFAULT_SERVER).replace(/\/+$/, '');
@@ -82,6 +95,7 @@ async function init() {
 }
 
 $('sendPage').onclick = () => cast({ url: tab.url });
+$('clearList').onclick = clearList;
 $('save').onclick = async () => {
   server = $('server').value.trim().replace(/\/+$/, '');
   await chrome.storage.sync.set({ server });
