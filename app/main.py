@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .discover import DiscoverError, discover_episodes, discover_status
 from .proxy import Proxy
 from .resolver import ResolveError, normalize_url, resolve
 from .series import parse_series
@@ -189,16 +190,91 @@ async def health():
     return {"ok": True, "version": VERSION}
 
 
+def _series_payload(url: str, title: str = ""):
+    info = parse_series(url, title)
+    if not info:
+        return None
+    status = discover_status(url)
+    info["can_discover"] = bool(status["allowed"] and status["template"])
+    info["discover"] = status
+    return info
+
+
 @app.get("/api/history")
 async def history():
     out = []
+    seen: set[str] = set()
+    catalog_by_url = {}
+    for key, cat in store.catalog.items():
+        for ep in cat.get("episodes", []):
+            catalog_by_url[ep["url"]] = (key, cat, ep)
+
     for e in store.history:
         info = store.position_info(e["url"]) or {}
-        out.append({**e, "favorite": bool(e.get("favorite")),
+        cat = catalog_by_url.get(e["url"])
+        favorite = bool(e.get("favorite")) or bool(cat and cat[2].get("favorite"))
+        out.append({**e, "favorite": favorite,
                     "pos": info.get("t"), "dur": info.get("d"),
-                    "series": parse_series(e["url"], e.get("title") or "")})
+                    "series": _series_payload(e["url"], e.get("title") or "")})
+        seen.add(e["url"])
+
+    for key, cat in store.catalog.items():
+        for ep in cat.get("episodes", []):
+            url = ep["url"]
+            if url in seen:
+                continue
+            info = store.position_info(url) or {}
+            title = ep.get("title") or cat.get("title") or url
+            series = _series_payload(url, title)
+            if not series:
+                status = discover_status(url)
+                series = {
+                    "key": key, "title": cat.get("title") or "", "source": cat.get("source") or "",
+                    "season": ep.get("season"), "episode": ep.get("episode"),
+                    "can_discover": bool(status["allowed"] and status["template"]),
+                    "discover": status,
+                }
+            out.append({
+                "url": url, "media": None, "kind": None, "extractor": None,
+                "title": title, "referer": None, "user_agent": None,
+                "favorite": bool(ep.get("favorite")), "ts": 0, "discovered": True,
+                "pos": info.get("t"), "dur": info.get("d"), "series": series,
+            })
+            seen.add(url)
+
     out.sort(key=lambda e: (not e["favorite"], -e.get("ts", 0)))
     return out
+
+
+class DiscoverReq(BaseModel):
+    url: str
+    title: str | None = None
+
+
+_discover_lock = asyncio.Lock()
+
+
+@app.post("/api/series/discover")
+async def series_discover(req: DiscoverReq):
+    url = normalize_url(req.url)
+    if _discover_lock.locked():
+        return JSONResponse({"ok": False, "error": "Başka bir keşif sürüyor, biraz bekle"},
+                            status_code=409)
+    async with _discover_lock:
+        try:
+            result = await asyncio.wait_for(discover_episodes(url, req.title), timeout=90)
+        except DiscoverError as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=e.status)
+        except asyncio.TimeoutError:
+            return JSONResponse({"ok": False, "error": "Keşif zaman aşımına uğradı"},
+                                status_code=504)
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"ok": False, "error": f"Keşif hatası: {e!r}"[:300]},
+                                status_code=500)
+    total, added = store.add_catalog_episodes(
+        result["series"]["key"], result["series"], result["episodes"])
+    return {"ok": True, "added": added, "total": total, "method": result["method"],
+            "series": result["series"], "template": result["template"]}
 
 
 class FavoriteReq(BaseModel):

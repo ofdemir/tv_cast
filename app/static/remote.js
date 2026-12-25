@@ -11,6 +11,8 @@ let histQuery = '';
 let lastNowId = null;
 let currentPage = null;
 const collapsedGroups = new Set();
+const discoveringGroups = new Set();
+const discoverNotes = new Map();
 
 function fmt(s) {
   s = Math.max(0, Math.floor(s || 0));
@@ -173,6 +175,11 @@ function buildHistoryCard(it, tag) {
     b.textContent = (it.kind === 'hls' ? 'HLS' : 'MP4') + (it.media ? ' · eklenti' : '');
     meta.append(b);
   }
+  if (it.discovered) {
+    const b = document.createElement('span'); b.className = 'badge disc';
+    b.textContent = 'keşif';
+    meta.append(b);
+  }
   if (it.series && it.series.season != null && it.series.episode != null) {
     const ep = document.createElement('span'); ep.className = 'badge ep';
     ep.textContent = 'S' + it.series.season + ' B' + it.series.episode;
@@ -244,7 +251,7 @@ function renderHistory() {
     groups.get(key).items.push(it);
   }
   for (const g of groups.values()) {
-    if (!g.series || g.items.length < 2) {
+    if (!g.series) {
       for (const it of g.items) ul.append(buildHistoryCard(it, 'li'));
       continue;
     }
@@ -254,9 +261,10 @@ function renderHistory() {
       (b.ts || 0) - (a.ts || 0));
 
     const wrap = document.createElement('li'); wrap.className = 'h-group';
-    const head = document.createElement('button');
-    head.type = 'button'; head.className = 'h-group-head';
+    const head = document.createElement('div'); head.className = 'h-group-head';
     const collapsed = collapsedGroups.has(g.key);
+    const toggle = document.createElement('button');
+    toggle.type = 'button'; toggle.className = 'h-group-toggle';
     const arrow = document.createElement('span'); arrow.className = 'h-group-arrow';
     arrow.textContent = collapsed ? '▸' : '▾';
     const main = document.createElement('span'); main.className = 'h-group-main';
@@ -266,18 +274,69 @@ function renderHistory() {
     const favCount = g.items.filter((x) => x.favorite).length;
     sub.textContent = [g.series.source, g.items.length + ' bölüm',
                        favCount ? '★ ' + favCount : ''].filter(Boolean).join(' · ');
+    const note = discoverNotes.get(g.key);
+    if (note) {
+      sub.append(' · ');
+      const ns = document.createElement('span');
+      ns.className = 'h-group-note' + (note.startsWith('⚠') ? ' bad' : '');
+      ns.textContent = note;
+      sub.append(ns);
+    }
     main.append(title, sub);
-    head.append(arrow, main);
-    head.onclick = () => {
+    toggle.append(arrow, main);
+    toggle.onclick = () => {
       if (collapsedGroups.has(g.key)) collapsedGroups.delete(g.key);
       else collapsedGroups.add(g.key);
       renderHistory();
     };
+    head.append(toggle);
+    if (g.series.can_discover) {
+      const busy = discoveringGroups.has(g.key);
+      const dbtn = document.createElement('button');
+      dbtn.type = 'button'; dbtn.className = 'mini h-discover';
+      dbtn.disabled = busy;
+      dbtn.textContent = busy ? '⏳ Keşfediliyor…' : '🔎 Keşfet';
+      dbtn.title = 'Bu dizinin bölümlerini izinli kaynakta ara';
+      dbtn.onclick = (ev) => { ev.stopPropagation(); discoverSeries(g); };
+      head.append(dbtn);
+    }
     const body = document.createElement('div');
     body.className = 'h-group-body' + (collapsed ? ' hidden' : '');
     for (const ep of g.items) body.append(buildHistoryCard(ep, 'div'));
     wrap.append(head, body);
     ul.append(wrap);
+  }
+}
+
+async function discoverSeries(g) {
+  if (discoveringGroups.has(g.key)) return;
+  const base = g.items.find((x) => x && x.url);
+  if (!base) return;
+  discoveringGroups.add(g.key);
+  discoverNotes.delete(g.key);
+  renderHistory();
+  try {
+    const r = await fetch('/api/series/discover', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: base.url, title: g.series.title }),
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'Keşif başarısız');
+    collapsedGroups.delete(g.key);
+    if (j.added > 0) {
+      discoverNotes.set(g.key, j.added + ' yeni bölüm eklendi');
+      setMsg((g.series.title || 'Dizi') + ': ' + j.added + ' yeni bölüm eklendi', '');
+    } else {
+      discoverNotes.set(g.key, 'Yeni bölüm bulunamadı (' + j.total + ' bölüm)');
+      setMsg((g.series.title || 'Dizi') + ': yeni bölüm bulunamadı', '');
+    }
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    discoverNotes.set(g.key, '⚠ ' + msg);
+    setMsg(msg, 'err');
+  } finally {
+    discoveringGroups.delete(g.key);
+    await loadHistory();
   }
 }
 
@@ -300,7 +359,7 @@ async function removeHistoryItem(it) {
 }
 
 async function clearHistory() {
-  if (!confirm('Tüm izleme geçmişi ve kayıtlı konumlar silinsin mi?')) return;
+  if (!confirm('Tüm izleme geçmişi, keşfedilen bölümler ve kayıtlı konumlar silinsin mi?')) return;
   try {
     await fetch('/api/history', { method: 'DELETE' });
     await loadHistory();

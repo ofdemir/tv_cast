@@ -73,6 +73,65 @@ def _match_patterns(patterns, text):
     return None, None, None
 
 
+# Sezon/bölüm numarası URL'de yer alıyorsa, yeni bölüm adresi üretmek için kalıp çıkar.
+# Grup adları: pre + {season} + s1 + {episode} + post
+_URL_TEMPLATE_PATTERNS = [
+    # .../the-mentalist-1-sezon-1-bolum-izle/
+    re.compile(r"^(?P<pre>.*?)(?P<season>\d{1,2})(?P<s1>[-_/]+sezon[-_/]+)"
+               r"(?P<episode>\d{1,3})(?P<post>[-_/]?bolum.*)$", re.I),
+    # .../1-sezon/bolum-2
+    re.compile(r"^(?P<pre>.*?)(?P<season>\d{1,2})(?P<s1>[-_/]+sezon[-_/]+bolum[-_/]?)"
+               r"(?P<episode>\d{1,3})(?P<post>.*)$", re.I),
+    # .../sezon-1/bolum-2 veya .../sezon-1-bolum-2
+    re.compile(r"^(?P<pre>.*?[-_/]+sezon[-_/]?)(?P<season>\d{1,2})"
+               r"(?P<s1>[-_/]+bolum[-_/]?)(?P<episode>\d{1,3})(?P<post>.*)$", re.I),
+    # .../the-mentalist-s01e02 veya s01.e02
+    re.compile(r"^(?P<pre>.*?[sS])(?P<season>\d{1,2})(?P<s1>[._-]?[eE])"
+               r"(?P<episode>\d{1,3})(?P<post>.*)$"),
+    # .../the-mentalist-1x02
+    re.compile(r"^(?P<pre>.*?)(?<!\d)(?P<season>\d{1,2})(?P<s1>x)(?P<episode>\d{1,3})"
+               r"(?P<post>(?:[-_/].*)?)$", re.I),
+]
+
+
+def _num_placeholder(name: str, digits: str) -> str:
+    # 01 gibi baş sıfırlı numaralarda genişliği koru (s01e02 -> s02e05)
+    if len(digits) > 1 and digits.startswith("0"):
+        return "{" + name + ":0" + str(len(digits)) + "d}"
+    return "{" + name + "}"
+
+
+def episode_url_template(url: str) -> str | None:
+    """Bölüm linkinden {season}/{episode} yer tutuculu URL kalıbı üretir."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return None
+    path = parsed.path or ""
+    for rx in _URL_TEMPLATE_PATTERNS:
+        m = rx.match(path)
+        if not m:
+            continue
+        tpl = (m.group("pre") +
+               _num_placeholder("season", m.group("season")) + m.group("s1") +
+               _num_placeholder("episode", m.group("episode")) + m.group("post"))
+        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, tpl, "", ""))
+    return None
+
+
+def _fill_placeholder(template: str, name: str, value: int) -> str:
+    def sub(m):
+        width = m.group(1)
+        return f"{value:0{int(width)}d}" if width else str(value)
+
+    return re.sub(r"\{" + name + r"(?::0(\d)d)?\}", sub, template)
+
+
+def fill_episode_url(template: str, season: int, episode: int) -> str:
+    out = _fill_placeholder(template, "season", season)
+    return _fill_placeholder(out, "episode", episode)
+
+
 def parse_series(url: str, title: str = ""):
     """Bölüm bilgisi çıkarılabilirse {key,title,source,season,episode}, yoksa None döndürür."""
     try:

@@ -55,6 +55,11 @@ Arka plan ve TV testleri: `../tv_cast_probe/README.md`.
    tekrar gönderilince oradan başlar. Son izlenenler listesinde arama, filtre (devam edenler /
    favoriler), favoriye ekleme, baştan oynatma, tek kayıt kaldırma ve tümünü temizleme vardır.
    Aynı dizinin aynı kaynaktan gelen bölümleri listede dizi bazlı gruplanır (aç/kapa).
+   Dizi kartındaki **🔎 Keşfet** butonu, izinli kaynaklarda o dizinin tüm bölümlerini arar
+   (bölüm sayfasındaki dizi/sezon bağlantılarını tarar, yoksa URL'deki sezon/bölüm kalıbından
+   adres üretip varlığını yoklar) ve bulduklarını diziye ekler. Varsayılan izinli kaynak
+   `dizibox.live`'dır; ek kaynaklar için sunucuyu `TVCAST_DISCOVER_DOMAINS=ornek.com,site.com`
+   ortam değişkeniyle başlat. Keşif yalnızca bu alan adlarına (yönlendirmeler dahil) istek atar.
 5. **Link yapıştırma:** yt-dlp'nin tanıdığı sitelerin yanında, gömülü oynatıcılı sayfalar da
    `app/pageextract.py` ile taranır (iframe'ler, JS içindeki m3u8/mp4 adresleri ve CryptoJS ile
    şifrelenmiş oynatıcı kodları). Doğrudan `.m3u8` / `.mp4` linkleri de yapıştırılabilir.
@@ -90,6 +95,9 @@ Doğrudan `.m3u8` / `.mp4` linkleri yt-dlp'ye uğramadan oynatılır.
   iframe'in (oynatıcı) linkini göndermek ya da ileride m3u8'i ağ trafiğinden yakalayan küçük bir
   tarayıcı eklentisi.
 - DRM'li servisler (Netflix vb.) teknik olarak mümkün değil.
+- **Bölüm keşfi** yalnızca izinli kaynaklarda çalışır; bot korumalı (403/Cloudflare) sitelerde
+  sunucu sayfayı açamayabilir. Bağlantı taraması dizi/sezon sayfalarıyla sınırlıdır, kalıp
+  yoklaması en fazla 15 sezon / 50 bölüm ve 360 istekle sınırlıdır.
 - Ayrı ses+görüntü DASH akışları (ör. YouTube'un yüksek kaliteleri) desteklenmiyor; tek dosya ya da HLS gerekir.
 - Proxy yalnızca sunucunun çözümlediği oturumlar için çalışır, ama yerel ağa açıktır; internete açmayın.
 
@@ -100,7 +108,8 @@ Doğrudan `.m3u8` / `.mp4` linkleri yt-dlp'ye uğramadan oynatılır.
 | `app/main.py` | FastAPI uygulaması, WebSocket hub, `/api/cast` |
 | `app/resolver.py` | yt-dlp + genel sayfa tarayıcı ile link çözümleme, format seçimi |
 | `app/pageextract.py` | Gömülü oynatıcı/iframe/CryptoJS tarama ve medya adayı doğrulama |
-| `app/series.py` | Geçmişte dizi/bölüm gruplama için başlık ve URL ayrıştırma |
+| `app/series.py` | Geçmişte dizi/bölüm gruplama için başlık ve URL ayrıştırma, bölüm adresi kalıbı |
+| `app/discover.py` | İzinli kaynaklarda dizi bölümlerini keşfetme (bağlantı tarama + kalıp yoklama) |
 | `app/proxy.py` | Medya proxy'si, m3u8 yeniden yazımı |
 | `app/store.py` | Geçmiş ve kaldığın yer (`data/state.json`) |
 | `app/static/tv.*` | TV alıcı sayfası |

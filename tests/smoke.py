@@ -5,6 +5,7 @@ Ağ erişimi gerektirmez (doğrudan .m3u8 linki yt-dlp'ye uğramaz).
 """
 import asyncio
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -15,10 +16,11 @@ os.environ["TVCAST_DATA"] = tempfile.mkdtemp()
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.discover import discover_episodes, discover_status  # noqa: E402
 from app.main import app  # noqa: E402
 from app.pageextract import cryptojs_decrypt, find_video  # noqa: E402
 from app.resolver import normalize_url  # noqa: E402
-from app.series import parse_series  # noqa: E402
+from app.series import episode_url_template, fill_episode_url, parse_series  # noqa: E402
 
 
 class _LocalHandler(BaseHTTPRequestHandler):
@@ -26,14 +28,15 @@ class _LocalHandler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        ctype = "text/html; charset=utf-8"
+        m_link = re.match(r"^/the-mentalist-1-sezon-(\d+)-bolum-izle/$", self.path)
+        m_probe = re.match(r"^/probe-show-(\d+)-sezon-(\d+)-bolum-izle/$", self.path)
         if self.path == "/page":
             body = (b"<html><head><title>Deneme Video</title></head><body>"
                     b"<iframe src=\"/player\"></iframe></body></html>")
-            ctype = "text/html; charset=utf-8"
         elif self.path == "/player":
             body = (b"<html><body><script>var p = jwplayer.setup({file: '/stream/master', "
                     b"type: 'application/vnd.apple.mpegurl'});</script></body></html>")
-            ctype = "text/html; charset=utf-8"
         elif self.path in ("/stream/master", "/stream/index.m3u8"):
             if not self.headers.get("Referer"):
                 self.send_response(403)
@@ -45,6 +48,23 @@ class _LocalHandler(BaseHTTPRequestHandler):
             # Bazı CDN'ler TS parçasına yanlışlıkla m3u8 content-type'ı veriyor
             body = b"\x47" + b"\x11\x12\x13" * 2000
             ctype = "application/x-mpegURL"
+        elif m_link:
+            ep = int(m_link.group(1))
+            if ep not in (1, 2, 3):
+                self.send_response(404)
+                self.end_headers()
+                return
+            body = ("<html><title>The Mentalist Bölüm</title><a href='/the-mentalist-1-sezon-1-bolum-izle/'>1</a>"
+                    "<a href='/the-mentalist-1-sezon-2-bolum-izle/'>2</a>"
+                    "<a href='/the-mentalist-1-sezon-3-bolum-izle/'>3</a></html>").encode()
+        elif m_probe:
+            season, ep = int(m_probe.group(1)), int(m_probe.group(2))
+            if season == 1 and ep in (1, 2):
+                body = b"<html><title>Probe Show</title>Bolum</html>"
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
         else:
             self.send_response(404)
             self.end_headers()
@@ -86,9 +106,64 @@ def test_page_extractor():
         other = parse_series("https://baska.site/the-mentalist-1-sezon-1-bolum-izle/", "")
         assert other and other["key"] != s1["key"], other
         assert parse_series("https://cdn.com/film.mp4", "Bir Film") is None
+
+        tpl = episode_url_template("https://www.dizibox.live/the-mentalist-1-sezon-1-bolum-izle/")
+        assert tpl == "https://www.dizibox.live/the-mentalist-{season}-sezon-{episode}-bolum-izle/", tpl
+        assert fill_episode_url(tpl, 2, 5) == \
+            "https://www.dizibox.live/the-mentalist-2-sezon-5-bolum-izle/"
+        tpl_s = episode_url_template("https://site.com/the-mentalist-s01e02")
+        assert fill_episode_url(tpl_s, 2, 5) == "https://site.com/the-mentalist-s02e05", tpl_s
+        status = discover_status("https://www.dizibox.live/the-mentalist-1-sezon-1-bolum-izle/")
+        assert status["allowed"] and status["template"], status
+        assert discover_status("https://example.com/the-mentalist-1-sezon-1-bolum-izle/")["allowed"] is False
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_series_discovery():
+    old = os.environ.get("TVCAST_DISCOVER_DOMAINS")
+    os.environ["TVCAST_DISCOVER_DOMAINS"] = "127.0.0.1"
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LocalHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        # Sayfadaki bağlantılardan keşif
+        r = asyncio.run(discover_episodes(base + "/the-mentalist-1-sezon-1-bolum-izle/"))
+        assert r["method"] == "link" and len(r["episodes"]) == 3, r
+        assert [e["episode"] for e in r["episodes"]] == [1, 2, 3], r["episodes"]
+        # Sayfada bağlantı yoksa adres kalıbından yoklama
+        r = asyncio.run(discover_episodes(base + "/probe-show-1-sezon-1-bolum-izle/"))
+        assert r["method"] == "pattern" and len(r["episodes"]) == 2, r
+        assert [e["episode"] for e in r["episodes"]] == [1, 2], r["episodes"]
+
+        with TestClient(app) as c:
+            c.delete("/api/history")
+            r = c.post("/api/series/discover", json={
+                "url": base + "/the-mentalist-1-sezon-1-bolum-izle/", "title": "The Mentalist"})
+            assert r.status_code == 200 and r.json()["added"] == 3, r.text
+            hist = c.get("/api/history").json()
+            assert len(hist) == 3 and all(e.get("discovered") for e in hist), hist
+            assert all(e["series"]["key"] == "127.0.0.1|the-mentalist" for e in hist), hist
+            assert all(e["series"]["can_discover"] for e in hist), hist
+            fav_url = hist[0]["url"]
+            assert c.post("/api/history/favorite", json={"url": fav_url, "favorite": True}).json()["ok"]
+            hist = c.get("/api/history").json()
+            assert any(e["url"] == fav_url and e["favorite"] for e in hist), hist
+            assert c.delete("/api/history/item", params={"url": fav_url}).status_code == 200
+            assert len(c.get("/api/history").json()) == 2
+            r = c.post("/api/series/discover", json={
+                "url": "https://example.com/the-mentalist-1-sezon-1-bolum-izle/"})
+            assert r.status_code == 403, r.text
+            c.delete("/api/history")
+            assert c.get("/api/history").json() == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        if old is None:
+            os.environ.pop("TVCAST_DISCOVER_DOMAINS", None)
+        else:
+            os.environ["TVCAST_DISCOVER_DOMAINS"] = old
 
 
 def test_proxy_passthrough():
@@ -115,6 +190,7 @@ def test_proxy_passthrough():
 def main():
     test_page_extractor()
     test_proxy_passthrough()
+    test_series_discovery()
     with TestClient(app) as c:
         for path in ("/", "/tv", "/qr.svg", "/static/tv.js", "/static/remote.js",
                      "/static/vendor/hls.min.js", "/api/state", "/api/history"):

@@ -51,9 +51,13 @@
   .h-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-top: 8px; background: rgba(255,255,255,.02); }
   .h-group { list-style: none; border: 1px solid var(--line); border-radius: 12px; margin-top: 8px; background: rgba(255,255,255,.02); overflow: hidden; }
   .h-group:first-child { margin-top: 0; }
-  .h-group-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 10px; background: transparent;
-                  color: var(--fg); text-align: left; border-radius: 0; }
-  .h-group-head:active { transform: none; }
+  .h-group-head { display: flex; align-items: center; gap: 6px; padding-right: 10px; }
+  .h-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 10px;
+                    background: transparent; color: var(--fg); text-align: left; border-radius: 0; }
+  .h-group-toggle:active { transform: none; }
+  .h-discover { flex: none; white-space: nowrap; }
+  .h-group-note { color: var(--ok); }
+  .h-group-note.bad { color: var(--bad); }
   .h-group-arrow { color: var(--dim); font-size: 13px; width: 12px; text-align: center; }
   .h-group-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .h-group-title { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -61,6 +65,7 @@
   .h-group-body { padding: 0 8px 8px; border-top: 1px solid var(--line); }
   .h-group-body .h-item { background: var(--card); }
   .badge.ep { color: var(--accent); border-color: rgba(255,179,0,.4); }
+  .badge.disc { color: var(--ok); border-color: rgba(76,217,123,.4); }
   .h-item:first-child { margin-top: 0; }
   .h-item.playing { border-color: var(--accent); }
   .h-top { display: flex; align-items: flex-start; gap: 8px; }

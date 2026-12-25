@@ -10,7 +10,7 @@ SAVE_EVERY = 10  # sn
 class Store:
     def __init__(self, path: str):
         self.path = path
-        self.data = {"history": [], "positions": {}}
+        self.data = {"history": [], "positions": {}, "catalog": {}}
         self._dirty = False
         self._last_save = 0.0
         if os.path.exists(path):
@@ -19,10 +19,15 @@ class Store:
                     self.data.update(json.load(f))
             except (OSError, ValueError):
                 pass
+        self.data.setdefault("catalog", {})
 
     @property
     def history(self):
         return self.data["history"]
+
+    @property
+    def catalog(self):
+        return self.data["catalog"]
 
     def position(self, key: str) -> float | None:
         p = self.data["positions"].get(key)
@@ -44,9 +49,16 @@ class Store:
             self._dirty = True
             self.maybe_save()
 
+    def _catalog_favorite(self, url: str) -> bool:
+        for entry in self.catalog.values():
+            for ep in entry.get("episodes", []):
+                if ep.get("url") == url:
+                    return bool(ep.get("favorite"))
+        return False
+
     def add_history(self, entry: dict):
         old = next((e for e in self.history if e.get("url") == entry["url"]), None)
-        favorite = bool(old and old.get("favorite"))
+        favorite = bool(old and old.get("favorite")) or self._catalog_favorite(entry["url"])
         h = [e for e in self.history if e.get("url") != entry["url"]]
         h.insert(0, {**entry, "favorite": favorite, "ts": int(time.time())})
         self.data["history"] = h[:MAX_HISTORY]
@@ -55,29 +67,70 @@ class Store:
         self._dirty = True
         self.save()
 
+    def add_catalog_episodes(self, series_key: str, series: dict,
+                             episodes: list[dict]) -> tuple[int, int]:
+        """Keşfedilen bölümleri dizi kataloğuna ekler; (toplam, yeni) döndürür."""
+        catalog = self.data.setdefault("catalog", {})
+        entry = catalog.setdefault(series_key, {"title": series.get("title", ""),
+                                                "source": series.get("source", ""),
+                                                "episodes": []})
+        entry["title"] = series.get("title") or entry.get("title", "")
+        entry["source"] = series.get("source") or entry.get("source", "")
+        entry["updated"] = int(time.time())
+        old = {ep["url"]: ep for ep in entry.get("episodes", [])}
+        added = 0
+        for ep in episodes:
+            prev = old.get(ep["url"])
+            if prev is None:
+                added += 1
+                old[ep["url"]] = {**ep, "favorite": False}
+            else:
+                prev.update({k: v for k, v in ep.items() if k != "favorite"})
+        entry["episodes"] = sorted(
+            old.values(),
+            key=lambda e: (e.get("season") or 0, e.get("episode") or 0, e.get("url", "")))
+        self._dirty = True
+        self.save()
+        return len(entry["episodes"]), added
+
     def remove_history(self, url: str):
         before = len(self.history)
         self.data["history"] = [e for e in self.history if e.get("url") != url]
         self.data["positions"].pop(url, None)
-        if len(self.data["history"]) != before:
+        catalog_changed = False
+        for entry in self.catalog.values():
+            eps = entry.get("episodes", [])
+            kept = [ep for ep in eps if ep.get("url") != url]
+            if len(kept) != len(eps):
+                entry["episodes"] = kept
+                catalog_changed = True
+        if len(self.data["history"]) != before or catalog_changed:
             self._dirty = True
             self.save()
 
     def clear_history(self):
-        if self.history or self.data["positions"]:
+        if self.history or self.data["positions"] or self.catalog:
             self.data["history"] = []
             self.data["positions"] = {}
+            self.data["catalog"] = {}
             self._dirty = True
             self.save()
 
     def set_favorite(self, url: str, favorite: bool) -> bool:
+        found = False
         for e in self.history:
             if e.get("url") == url:
                 e["favorite"] = bool(favorite)
-                self._dirty = True
-                self.save()
-                return True
-        return False
+                found = True
+        for entry in self.catalog.values():
+            for ep in entry.get("episodes", []):
+                if ep.get("url") == url:
+                    ep["favorite"] = bool(favorite)
+                    found = True
+        if found:
+            self._dirty = True
+            self.save()
+        return found
 
     def maybe_save(self):
         if time.time() - self._last_save >= SAVE_EVERY:
