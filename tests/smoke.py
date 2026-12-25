@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -166,6 +167,34 @@ def test_series_discovery():
             os.environ["TVCAST_DISCOVER_DOMAINS"] = old
 
 
+def test_watched_state():
+    from app.main import store
+    with TestClient(app) as c:
+        c.delete("/api/history")
+        url1 = "https://www.dizibox.live/the-mentalist-1-sezon-1-bolum-izle/"
+        url2 = "https://www.dizibox.live/the-mentalist-1-sezon-2-bolum-izle/"
+        for url in (url1, url2):
+            store.add_history({"url": url, "media": None, "kind": "hls",
+                               "extractor": "test", "title": url})
+        # İzleme ortasında izlendi sayılmamalı, konum kaydedilmeli
+        store.set_position(url1, 120, 600)
+        hist = {e["url"]: e for e in c.get("/api/history").json()}
+        assert hist[url1]["watched"] is False and hist[url1]["pos"] == 120, hist[url1]
+        # Sona yaklaşınca izlendi işaretlenmeli ve konum kalkmalı
+        store.set_position(url1, 560, 600)
+        hist = {e["url"]: e for e in c.get("/api/history").json()}
+        assert hist[url1]["watched"] is True and hist[url1]["pos"] is None, hist[url1]
+        # Bitiş bildirimi süre bilinmese bile izlendi yapar
+        store.set_position(url2, 5, None, ended=True)
+        hist = {e["url"]: e for e in c.get("/api/history").json()}
+        assert hist[url2]["watched"] is True, hist[url2]
+        # Tek kayıt kaldırma izlendi bilgisini de temizler
+        c.delete("/api/history/item", params={"url": url1})
+        assert not store.is_watched(url1)
+        assert c.delete("/api/history").status_code == 200
+        assert store.watched == {}
+
+
 def test_proxy_passthrough():
     from app.main import proxy
 
@@ -190,6 +219,7 @@ def test_proxy_passthrough():
 def main():
     test_page_extractor()
     test_proxy_passthrough()
+    test_watched_state()
     test_series_discovery()
     with TestClient(app) as c:
         for path in ("/", "/tv", "/qr.svg", "/static/tv.js", "/static/remote.js",
@@ -213,9 +243,18 @@ def main():
             while msg.get("type") != "load":
                 msg = tv.receive_json()
             assert msg["kind"] == "hls" and msg["src"].startswith("/p/"), msg
+            # TV bitiş bildirince geçmişte izlendi işaretlenmeli
+            tv.send_json({"type": "status", "id": msg["id"], "time": 600.0,
+                          "duration": 600.0, "paused": False, "ended": True})
+            hist = []
+            for _ in range(40):
+                hist = c.get("/api/history").json()
+                if hist and hist[0].get("watched"):
+                    break
+                time.sleep(0.05)
 
-        hist = c.get("/api/history").json()
         assert hist and hist[0]["url"] == "https://example.com/izle/1", hist
+        assert hist[0]["watched"] is True and hist[0]["pos"] is None, hist[0]
 
         # Favori, tek kayıt kaldırma ve tümünü temizleme
         r = c.post("/api/history/favorite", json={"url": hist[0]["url"], "favorite": True})

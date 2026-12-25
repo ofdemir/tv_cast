@@ -54,6 +54,7 @@ Arka plan ve TV testleri: `../tv_cast_probe/README.md`.
 4. **Kaldığın yerden devam:** her link için konum kaydedilir (`data/state.json`); aynı link
    tekrar gönderilince oradan başlar. Son izlenenler listesinde arama, filtre (devam edenler /
    favoriler), favoriye ekleme, baştan oynatma, tek kayıt kaldırma ve tümünü temizleme vardır.
+   Sona ulaşan bölümler **✓ izlendi** etiketiyle soluk gösterilir; izlendi bilgisi kalıcıdır.
    Aynı dizinin aynı kaynaktan gelen bölümleri listede dizi bazlı gruplanır (aç/kapa).
    Dizi kartındaki **🔎 Keşfet** butonu, izinli kaynaklarda o dizinin tüm bölümlerini arar
    (bölüm sayfasındaki dizi/sezon bağlantılarını tarar, yoksa URL'deki sezon/bölüm kalıbından

@@ -215,6 +215,7 @@ async def history():
         favorite = bool(e.get("favorite")) or bool(cat and cat[2].get("favorite"))
         out.append({**e, "favorite": favorite,
                     "pos": info.get("t"), "dur": info.get("d"),
+                    "watched": store.is_watched(e["url"]),
                     "series": _series_payload(e["url"], e.get("title") or "")})
         seen.add(e["url"])
 
@@ -238,7 +239,8 @@ async def history():
                 "url": url, "media": None, "kind": None, "extractor": None,
                 "title": title, "referer": None, "user_agent": None,
                 "favorite": bool(ep.get("favorite")), "ts": 0, "discovered": True,
-                "pos": info.get("t"), "dur": info.get("d"), "series": series,
+                "pos": info.get("t"), "dur": info.get("d"),
+                "watched": store.is_watched(url), "series": series,
             })
             seen.add(url)
 
@@ -325,7 +327,8 @@ async def ws_tv(ws: WebSocket):
                 if hub.now and msg.get("id") == hub.now["id"]:
                     hub.tv = msg
                     if msg.get("time") is not None:
-                        store.set_position(hub.now["page_url"], msg["time"], msg.get("duration"))
+                        store.set_position(hub.now["page_url"], msg["time"],
+                                           msg.get("duration"), bool(msg.get("ended")))
                 await hub.broadcast_state()
     except (WebSocketDisconnect, RuntimeError, ValueError):
         pass

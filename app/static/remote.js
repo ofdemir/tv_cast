@@ -157,7 +157,8 @@ function filteredHistory() {
 
 function buildHistoryCard(it, tag) {
   const li = document.createElement(tag || 'li');
-  li.className = 'h-item' + (currentPage && it.url === currentPage ? ' playing' : '');
+  li.className = 'h-item' + (it.watched ? ' watched' : '') +
+    (currentPage && it.url === currentPage ? ' playing' : '');
 
   const top = document.createElement('div'); top.className = 'h-top';
   const t = document.createElement('div'); t.className = 'h-title'; t.textContent = it.title || it.url;
@@ -178,6 +179,11 @@ function buildHistoryCard(it, tag) {
   if (it.discovered) {
     const b = document.createElement('span'); b.className = 'badge disc';
     b.textContent = 'keşif';
+    meta.append(b);
+  }
+  if (it.watched) {
+    const b = document.createElement('span'); b.className = 'badge watched';
+    b.textContent = '✓ izlendi';
     meta.append(b);
   }
   if (it.series && it.series.season != null && it.series.episode != null) {
@@ -272,7 +278,9 @@ function renderHistory() {
     title.textContent = g.series.title;
     const sub = document.createElement('span'); sub.className = 'h-group-sub';
     const favCount = g.items.filter((x) => x.favorite).length;
+    const watchedCount = g.items.filter((x) => x.watched).length;
     sub.textContent = [g.series.source, g.items.length + ' bölüm',
+                       watchedCount ? watchedCount + ' izlendi' : '',
                        favCount ? '★ ' + favCount : ''].filter(Boolean).join(' · ');
     const note = discoverNotes.get(g.key);
     if (note) {

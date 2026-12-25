@@ -5,12 +5,13 @@ import time
 
 MAX_HISTORY = 30
 SAVE_EVERY = 10  # sn
+FINISH_MARGIN = 90  # sona bu kadar kala bitmiş say
 
 
 class Store:
     def __init__(self, path: str):
         self.path = path
-        self.data = {"history": [], "positions": {}, "catalog": {}}
+        self.data = {"history": [], "positions": {}, "catalog": {}, "watched": {}}
         self._dirty = False
         self._last_save = 0.0
         if os.path.exists(path):
@@ -20,6 +21,7 @@ class Store:
             except (OSError, ValueError):
                 pass
         self.data.setdefault("catalog", {})
+        self.data.setdefault("watched", {})
 
     @property
     def history(self):
@@ -29,6 +31,19 @@ class Store:
     def catalog(self):
         return self.data["catalog"]
 
+    @property
+    def watched(self):
+        return self.data["watched"]
+
+    def is_watched(self, key: str) -> bool:
+        return key in self.watched
+
+    def mark_watched(self, key: str):
+        self.watched[key] = int(time.time())
+
+    def unmark_watched(self, key: str):
+        self.watched.pop(key, None)
+
     def position(self, key: str) -> float | None:
         p = self.data["positions"].get(key)
         return p["t"] if p else None
@@ -36,10 +51,29 @@ class Store:
     def position_info(self, key: str) -> dict | None:
         return self.data["positions"].get(key)
 
-    def set_position(self, key: str, t: float, duration: float | None):
+    @staticmethod
+    def _finished(t: float, duration: float | None, ended: bool) -> bool:
+        if ended:
+            return True
+        if not duration or duration <= 0:
+            return False
+        # Uzun bölümlerde son 90 sn, kısa videolarda son %10 bitmiş sayılır
+        return t >= max(duration - FINISH_MARGIN, duration * 0.9)
+
+    def set_position(self, key: str, t: float, duration: float | None,
+                     ended: bool = False):
         pos = self.data["positions"]
-        if t < 30 or (duration and t > duration - 90):
-            # Başlarda ya da sona yakınsa hatırlamaya değmez (bitti sayılır)
+        finished = self._finished(t, duration, ended)
+        if finished:
+            had_pos = pos.pop(key, None) is not None
+            was_watched = self.is_watched(key)
+            self.mark_watched(key)
+            if had_pos or not was_watched:
+                self._dirty = True
+                self.save()
+            return
+        if t < 30 or (duration and t > duration - FINISH_MARGIN):
+            # Başlarda ya da sona yakınsa konum hatırlamaya değmez
             changed = pos.pop(key, None) is not None
         else:
             changed = abs((pos.get(key) or {}).get("t", -100) - t) >= 5
@@ -97,6 +131,7 @@ class Store:
         before = len(self.history)
         self.data["history"] = [e for e in self.history if e.get("url") != url]
         self.data["positions"].pop(url, None)
+        watched_changed = self.watched.pop(url, None) is not None
         catalog_changed = False
         for entry in self.catalog.values():
             eps = entry.get("episodes", [])
@@ -104,15 +139,16 @@ class Store:
             if len(kept) != len(eps):
                 entry["episodes"] = kept
                 catalog_changed = True
-        if len(self.data["history"]) != before or catalog_changed:
+        if len(self.data["history"]) != before or catalog_changed or watched_changed:
             self._dirty = True
             self.save()
 
     def clear_history(self):
-        if self.history or self.data["positions"] or self.catalog:
+        if self.history or self.data["positions"] or self.catalog or self.watched:
             self.data["history"] = []
             self.data["positions"] = {}
             self.data["catalog"] = {}
+            self.data["watched"] = {}
             self._dirty = True
             self.save()
 
