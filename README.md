@@ -51,6 +51,10 @@ Arka plan ve TV testleri: `../tv_cast_probe/README.md`.
 1. TV'de `/tv` sayfasını aç. Boştayken kumanda adresini ve QR kodunu gösterir.
 2. Telefonda QR'ı okut (ya da `http://<pi-ip>/`), izlemek istediğin sayfanın linkini yapıştır → **TV'de oynat**.
 3. Kontroller: ±10/±30 sn, sürgüyle sarma, oynat/duraklat, ses, durdur, baştan başla.
+   Dizi bölümü bitince TV'de ve kumandada **10 sn geri sayım** başlar; süre dolunca sonraki
+   bölüm otomatik açılır. Kumandadaki **⏭ Sonraki bölüm** butonuyla hemen geçilebilir,
+   **Vazgeç** geri sayımı durdurur (buton kalır). Sonraki bölüm, dizinin keşfedilen/geçmişte
+   bilinen bölüm listesinden sırayla seçilir.
 4. **Kaldığın yerden devam:** her link için konum kaydedilir (`data/state.json`); aynı link
    tekrar gönderilince oradan başlar. Son izlenenler listesinde arama, filtre (devam edenler /
    favoriler), favoriye ekleme, baştan oynatma, tek kayıt kaldırma ve tümünü temizleme vardır.

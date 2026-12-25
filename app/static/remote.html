@@ -80,6 +80,10 @@
   .progress { height: 5px; background: rgba(255,255,255,.14); border-radius: 99px; overflow: hidden; margin-bottom: 5px; }
   .progress > div { height: 100%; background: var(--accent); }
   .progress-info { color: var(--dim); font-size: 11px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+  .next-box { background: rgba(255,179,0,.08); border: 1px solid rgba(255,179,0,.35);
+              border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .next-info { font-size: 13px; margin-bottom: 8px; }
+  .next-actions { display: flex; gap: 6px; }
   .h-actions { display: flex; gap: 6px; flex-wrap: wrap; }
   button.sm { padding: 7px 10px; font-size: 13px; }
   button.mini { padding: 5px 9px; font-size: 12px; background: #2b303c; color: var(--dim); }
@@ -110,6 +114,13 @@
 <section class="card hidden" id="now">
   <div class="title" id="nowTitle"></div>
   <div class="meta" id="nowMeta"></div>
+  <div class="next-box hidden" id="nextBox">
+    <div class="next-info" id="nextInfo"></div>
+    <div class="next-actions">
+      <button class="primary sm" id="nextBtn" type="button">⏭ Sonraki bölüm</button>
+      <button class="sm hidden" id="cancelNext" type="button">Vazgeç</button>
+    </div>
+  </div>
   <input type="range" id="seek" min="0" max="0" step="1" value="0">
   <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
   <div class="row ctrl mt">

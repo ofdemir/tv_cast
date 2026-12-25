@@ -55,7 +55,8 @@ class _LocalHandler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
                 return
-            body = ("<html><title>The Mentalist Bölüm</title><a href='/the-mentalist-1-sezon-1-bolum-izle/'>1</a>"
+            body = ("<html><title>The Mentalist Bölüm</title><iframe src='/player'></iframe>"
+                    "<a href='/the-mentalist-1-sezon-1-bolum-izle/'>1</a>"
                     "<a href='/the-mentalist-1-sezon-2-bolum-izle/'>2</a>"
                     "<a href='/the-mentalist-1-sezon-3-bolum-izle/'>3</a></html>").encode()
         elif m_probe:
@@ -167,6 +168,97 @@ def test_series_discovery():
             os.environ["TVCAST_DISCOVER_DOMAINS"] = old
 
 
+def _wait_state(c, pred, timeout=10):
+    deadline = time.time() + timeout
+    st = {}
+    while time.time() < deadline:
+        st = c.get("/api/state").json()
+        if pred(st):
+            return st
+        time.sleep(0.05)
+    raise AssertionError(f"state bekleme zaman aşımı: {st}")
+
+
+def test_auto_next():
+    import app.main as main_mod
+    old = os.environ.get("TVCAST_DISCOVER_DOMAINS")
+    os.environ["TVCAST_DISCOVER_DOMAINS"] = "127.0.0.1"
+    old_countdown = main_mod.NEXT_COUNTDOWN
+    main_mod.NEXT_COUNTDOWN = 0.35
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LocalHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        with TestClient(app) as c:
+            c.delete("/api/history")
+            r = c.post("/api/series/discover", json={
+                "url": base + "/the-mentalist-1-sezon-1-bolum-izle/",
+                "title": "The Mentalist"})
+            assert r.status_code == 200 and r.json()["total"] == 3, r.text
+
+            with c.websocket_connect("/ws/tv") as tv, \
+                    c.websocket_connect("/ws/remote") as rem:
+                r = c.post("/api/cast", json={
+                    "url": base + "/the-mentalist-1-sezon-1-bolum-izle/",
+                    "title": "The Mentalist 1.Sezon 1.Bölüm"})
+                assert r.status_code == 200 and r.json()["ok"], r.text
+                msg = tv.receive_json()
+                while msg.get("type") != "load":
+                    msg = tv.receive_json()
+                first_id = msg["id"]
+
+                st = c.get("/api/state").json()
+                assert st["next"] and st["next"]["title"] == "The Mentalist 1.Sezon 2.Bölüm", st
+                assert st["next"]["deadline"] is None, st["next"]
+
+                # Next episode butonuyla hemen sonraki bölüme geç
+                rem.send_json({"type": "cmd", "action": "next"})
+                st = _wait_state(c, lambda s: (s.get("now") or {}).get("page_url", "")
+                                 .endswith("/the-mentalist-1-sezon-2-bolum-izle/"))
+                assert st["next"] and st["next"]["title"] == "The Mentalist 1.Sezon 3.Bölüm", st
+                msg = tv.receive_json()
+                while msg.get("type") != "load":
+                    msg = tv.receive_json()
+                assert msg["id"] != first_id and msg["title"] == "The Mentalist 1.Sezon 2.Bölüm", msg
+                second_id = msg["id"]
+
+                # Bitişte geri sayım başlar; Vazgeç otomatik geçişi iptal eder
+                tv.send_json({"type": "status", "id": second_id, "time": 600.0,
+                              "duration": 600.0, "paused": False, "ended": True})
+                st = _wait_state(c, lambda s: bool((s.get("next") or {}).get("deadline")))
+                rem.send_json({"type": "cmd", "action": "cancel_next"})
+                st = _wait_state(c, lambda s: (s.get("next") or {}).get("deadline") is None)
+                assert st["next"]["title"] == "The Mentalist 1.Sezon 3.Bölüm", st["next"]
+                time.sleep(0.5)
+                st = c.get("/api/state").json()
+                assert st["now"]["page_url"].endswith("/the-mentalist-1-sezon-2-bolum-izle/"), st
+
+                # Yeniden bitişe gelince geri sayım sonunda otomatik sonraki bölüm
+                tv.send_json({"type": "status", "id": second_id, "time": 599.0,
+                              "duration": 600.0, "paused": False, "ended": False})
+                _wait_state(c, lambda s: not s["tv"].get("ended"))
+                tv.send_json({"type": "status", "id": second_id, "time": 600.0,
+                              "duration": 600.0, "paused": False, "ended": True})
+                _wait_state(c, lambda s: bool((s.get("next") or {}).get("deadline")))
+                st = _wait_state(c, lambda s: (s.get("now") or {}).get("page_url", "")
+                                 .endswith("/the-mentalist-1-sezon-3-bolum-izle/"))
+                assert st["next"] is None, st
+                msg = tv.receive_json()
+                while msg.get("type") != "load":
+                    msg = tv.receive_json()
+                assert msg["title"] == "The Mentalist 1.Sezon 3.Bölüm", msg
+            c.delete("/api/history")
+    finally:
+        main_mod.hub.now, main_mod.hub.tv, main_mod.hub.next = None, {}, None
+        server.shutdown()
+        server.server_close()
+        main_mod.NEXT_COUNTDOWN = old_countdown
+        if old is None:
+            os.environ.pop("TVCAST_DISCOVER_DOMAINS", None)
+        else:
+            os.environ["TVCAST_DISCOVER_DOMAINS"] = old
+
+
 def test_watched_state():
     from app.main import store
     with TestClient(app) as c:
@@ -221,6 +313,7 @@ def main():
     test_proxy_passthrough()
     test_watched_state()
     test_series_discovery()
+    test_auto_next()
     with TestClient(app) as c:
         for path in ("/", "/tv", "/qr.svg", "/static/tv.js", "/static/remote.js",
                      "/static/vendor/hls.min.js", "/api/state", "/api/history"):

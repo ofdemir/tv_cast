@@ -10,6 +10,7 @@ let histFilter = 'all';
 let histQuery = '';
 let lastNowId = null;
 let currentPage = null;
+let nextTickTimer = null;
 const collapsedGroups = new Set();
 const discoveringGroups = new Set();
 const discoverNotes = new Map();
@@ -84,6 +85,7 @@ function render(s) {
   const now = s.now, tv = s.tv || {};
   $('now').classList.toggle('hidden', !now);
   if (!now) {
+    renderNext(null);
     if (changed) renderHistory();
     return;
   }
@@ -95,6 +97,7 @@ function render(s) {
   else if (tv.buffering) meta.push('yükleniyor…');
   else if (tv.muted) meta.push('🔇 TV\'de ses kapalı — TV kumandasında OK');
   $('nowMeta').textContent = meta.filter(Boolean).join(' · ');
+  renderNext(s.next);
 
   const dur = tv.duration || 0;
   $('seek').max = dur || 0;
@@ -107,6 +110,38 @@ function render(s) {
   $('toggle').textContent = tv.paused === false ? '❚❚' : '▶';
   $('restart').classList.toggle('hidden', !(now.start > 0));
   if (tv.volume != null && document.activeElement !== $('vol')) $('vol').value = Math.round(tv.volume * 100);
+}
+
+function stopNextTick() {
+  if (nextTickTimer) { clearInterval(nextTickTimer); nextTickTimer = null; }
+}
+
+function renderNext(next) {
+  const box = $('nextBox'), info = $('nextInfo'), cancel = $('cancelNext');
+  if (!next || !next.url) {
+    stopNextTick();
+    box.classList.add('hidden');
+    return;
+  }
+  box.classList.remove('hidden');
+  const title = next.title || 'Sonraki bölüm';
+  if (next.deadline) {
+    cancel.classList.remove('hidden');
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil(next.deadline - Date.now() / 1000));
+      info.textContent = rem > 0
+        ? 'Sonraki bölüm ' + rem + ' sn içinde otomatik başlayacak: ' + title
+        : 'Sonraki bölüm başlatılıyor: ' + title;
+      if (rem <= 0) stopNextTick();
+    };
+    stopNextTick();
+    tick();
+    nextTickTimer = setInterval(tick, 250);
+  } else {
+    stopNextTick();
+    cancel.classList.add('hidden');
+    info.textContent = 'Sonraki bölüm: ' + title;
+  }
 }
 
 // extra: eklentiden gelen doğrudan linkler için {page, title, kind, user_agent}
@@ -388,6 +423,8 @@ document.querySelectorAll('[data-rel]').forEach((b) => {
 $('toggle').onclick = () => send((state && state.tv && state.tv.paused === false) ? 'pause' : 'play');
 $('stop').onclick = () => send('stop');
 $('mute').onclick = () => send('mute');
+$('nextBtn').onclick = () => send('next');
+$('cancelNext').onclick = () => send('cancel_next');
 $('restart').onclick = () => { if (state && state.now) castEntry({ url: state.now.page_url, media: state.now.media,
   kind: state.now.kind, title: state.now.title, referer: state.now.referer, user_agent: state.now.user_agent }, 0); };
 
