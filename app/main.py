@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from .proxy import Proxy
 from .resolver import ResolveError, normalize_url, resolve
+from .series import parse_series
 from .store import Store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -194,7 +195,8 @@ async def history():
     for e in store.history:
         info = store.position_info(e["url"]) or {}
         out.append({**e, "favorite": bool(e.get("favorite")),
-                    "pos": info.get("t"), "dur": info.get("d")})
+                    "pos": info.get("t"), "dur": info.get("d"),
+                    "series": parse_series(e["url"], e.get("title") or "")})
     out.sort(key=lambda e: (not e["favorite"], -e.get("ts", 0)))
     return out
 

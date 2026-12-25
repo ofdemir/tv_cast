@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 from app.pageextract import cryptojs_decrypt, find_video  # noqa: E402
 from app.resolver import normalize_url  # noqa: E402
+from app.series import parse_series  # noqa: E402
 
 
 class _LocalHandler(BaseHTTPRequestHandler):
@@ -75,6 +76,16 @@ def test_page_extractor():
 
         assert normalize_url("  bak https://ornek.com/izle/1  ") == "https://ornek.com/izle/1"
         assert normalize_url("www.ornek.com/izle/1") == "https://www.ornek.com/izle/1"
+
+        s1 = parse_series("https://www.dizibox.live/the-mentalist-1-sezon-1-bolum-izle/",
+                          "The Mentalist 1.Sezon 1.Bölüm")
+        s2 = parse_series("https://www.dizibox.live/the-mentalist-1-sezon-2-bolum-izle/",
+                          "The Mentalist 1.Sezon 2.Bölüm")
+        assert s1 and s2 and s1["key"] == s2["key"] == "dizibox.live|the-mentalist", (s1, s2)
+        assert s1["season"] == 1 and s2["episode"] == 2, (s1, s2)
+        other = parse_series("https://baska.site/the-mentalist-1-sezon-1-bolum-izle/", "")
+        assert other and other["key"] != s1["key"], other
+        assert parse_series("https://cdn.com/film.mp4", "Bir Film") is None
     finally:
         server.shutdown()
         server.server_close()
@@ -144,6 +155,18 @@ def main():
         assert len(c.get("/api/history").json()) == 1
         assert c.delete("/api/history").status_code == 200
         assert c.get("/api/history").json() == []
+
+        # Aynı dizi + kaynak bölümleri API'de ortak series anahtarıyla dönmeli
+        for ep in (1, 2):
+            r = c.post("/api/cast", json={
+                "url": "https://example.com/video/index.m3u8",
+                "page": f"https://www.dizibox.live/the-mentalist-1-sezon-{ep}-bolum-izle/",
+                "title": f"The Mentalist 1.Sezon {ep}.Bölüm",
+            })
+            assert r.status_code == 200, r.text
+        hist = c.get("/api/history").json()
+        assert len(hist) == 2 and all(e["series"]["key"] == "dizibox.live|the-mentalist" for e in hist), hist
+        c.delete("/api/history")
 
         r = c.post("/api/cast", json={"url": "dosya://yok"})
         assert r.status_code == 422, r.text

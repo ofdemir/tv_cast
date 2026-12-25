@@ -10,6 +10,7 @@ let histFilter = 'all';
 let histQuery = '';
 let lastNowId = null;
 let currentPage = null;
+const collapsedGroups = new Set();
 
 function fmt(s) {
   s = Math.max(0, Math.floor(s || 0));
@@ -146,9 +147,80 @@ function filteredHistory() {
     if (histFilter === 'continue' && !(it.pos > 0)) return false;
     if (histFilter === 'fav' && !it.favorite) return false;
     if (!q) return true;
-    return [it.title, it.url, it.extractor].filter(Boolean)
+    return [it.title, it.url, it.extractor, it.series && it.series.title]
+      .filter(Boolean)
       .some((s) => String(s).toLocaleLowerCase('tr').includes(q));
   });
+}
+
+function buildHistoryCard(it, tag) {
+  const li = document.createElement(tag || 'li');
+  li.className = 'h-item' + (currentPage && it.url === currentPage ? ' playing' : '');
+
+  const top = document.createElement('div'); top.className = 'h-top';
+  const t = document.createElement('div'); t.className = 'h-title'; t.textContent = it.title || it.url;
+  const fav = document.createElement('button');
+  fav.type = 'button';
+  fav.className = 'icon-btn' + (it.favorite ? ' on' : '');
+  fav.textContent = it.favorite ? '★' : '☆';
+  fav.title = it.favorite ? 'Favoriden çıkar' : 'Favorilere ekle';
+  fav.onclick = () => toggleFavorite(it);
+  top.append(t, fav);
+
+  const meta = document.createElement('div'); meta.className = 'h-meta';
+  if (it.kind) {
+    const b = document.createElement('span'); b.className = 'badge';
+    b.textContent = (it.kind === 'hls' ? 'HLS' : 'MP4') + (it.media ? ' · eklenti' : '');
+    meta.append(b);
+  }
+  if (it.series && it.series.season != null && it.series.episode != null) {
+    const ep = document.createElement('span'); ep.className = 'badge ep';
+    ep.textContent = 'S' + it.series.season + ' B' + it.series.episode;
+    meta.append(ep);
+  }
+  const site = document.createElement('span'); site.textContent = siteName(it.url);
+  meta.append(site);
+  if (it.ts) {
+    const when = document.createElement('span'); when.textContent = '· ' + fmtRel(it.ts);
+    meta.append(when);
+  }
+  li.append(top, meta);
+
+  if (it.pos > 0) {
+    const info = document.createElement('div'); info.className = 'progress-info';
+    if (it.dur > 0) {
+      const pct = Math.min(100, Math.round(100 * it.pos / it.dur));
+      const bar = document.createElement('div'); bar.className = 'progress';
+      const fill = document.createElement('div'); fill.style.width = pct + '%';
+      bar.append(fill);
+      li.append(bar);
+      info.textContent = fmt(it.pos) + ' / ' + fmt(it.dur) + ' · %' + pct;
+    } else {
+      info.textContent = 'Kaldığın yer: ' + fmt(it.pos);
+    }
+    li.append(info);
+  }
+
+  const acts = document.createElement('div'); acts.className = 'h-actions';
+  const go = document.createElement('button');
+  go.type = 'button'; go.className = 'primary sm';
+  go.textContent = it.pos > 0 ? '▶ Devam et' : '▶ Oynat';
+  go.onclick = () => castEntry(it);
+  acts.append(go);
+  if (it.pos > 0) {
+    const restart = document.createElement('button');
+    restart.type = 'button'; restart.className = 'sm';
+    restart.textContent = '⏮ Baştan';
+    restart.onclick = () => castEntry(it, 0);
+    acts.append(restart);
+  }
+  const del = document.createElement('button');
+  del.type = 'button'; del.className = 'sm';
+  del.textContent = 'Kaldır';
+  del.onclick = () => removeHistoryItem(it);
+  acts.append(del);
+  li.append(acts);
+  return li;
 }
 
 function renderHistory() {
@@ -163,69 +235,49 @@ function renderHistory() {
     ul.append(d);
     return;
   }
+
+  // Aynı dizi + aynı kaynak (site) bölümlerini grupla
+  const groups = new Map();
   for (const it of items) {
-    const li = document.createElement('li');
-    li.className = 'h-item' + (currentPage && it.url === currentPage ? ' playing' : '');
-
-    const top = document.createElement('div'); top.className = 'h-top';
-    const t = document.createElement('div'); t.className = 'h-title'; t.textContent = it.title || it.url;
-    const fav = document.createElement('button');
-    fav.type = 'button';
-    fav.className = 'icon-btn' + (it.favorite ? ' on' : '');
-    fav.textContent = it.favorite ? '★' : '☆';
-    fav.title = it.favorite ? 'Favoriden çıkar' : 'Favorilere ekle';
-    fav.onclick = () => toggleFavorite(it);
-    top.append(t, fav);
-
-    const meta = document.createElement('div'); meta.className = 'h-meta';
-    if (it.kind) {
-      const b = document.createElement('span'); b.className = 'badge';
-      b.textContent = (it.kind === 'hls' ? 'HLS' : 'MP4') + (it.media ? ' · eklenti' : '');
-      meta.append(b);
+    const key = it.series ? it.series.key : '__single:' + it.url;
+    if (!groups.has(key)) groups.set(key, { key, series: it.series || null, items: [] });
+    groups.get(key).items.push(it);
+  }
+  for (const g of groups.values()) {
+    if (!g.series || g.items.length < 2) {
+      for (const it of g.items) ul.append(buildHistoryCard(it, 'li'));
+      continue;
     }
-    const site = document.createElement('span'); site.textContent = siteName(it.url);
-    meta.append(site);
-    if (it.ts) {
-      const when = document.createElement('span'); when.textContent = '· ' + fmtRel(it.ts);
-      meta.append(when);
-    }
-    li.append(top, meta);
+    g.items.sort((a, b) =>
+      ((a.series && a.series.season) || 0) - ((b.series && b.series.season) || 0) ||
+      ((a.series && a.series.episode) || 0) - ((b.series && b.series.episode) || 0) ||
+      (b.ts || 0) - (a.ts || 0));
 
-    if (it.pos > 0) {
-      const info = document.createElement('div'); info.className = 'progress-info';
-      if (it.dur > 0) {
-        const pct = Math.min(100, Math.round(100 * it.pos / it.dur));
-        const bar = document.createElement('div'); bar.className = 'progress';
-        const fill = document.createElement('div'); fill.style.width = pct + '%';
-        bar.append(fill);
-        li.append(bar);
-        info.textContent = fmt(it.pos) + ' / ' + fmt(it.dur) + ' · %' + pct;
-      } else {
-        info.textContent = 'Kaldığın yer: ' + fmt(it.pos);
-      }
-      li.append(info);
-    }
-
-    const acts = document.createElement('div'); acts.className = 'h-actions';
-    const go = document.createElement('button');
-    go.type = 'button'; go.className = 'primary sm';
-    go.textContent = it.pos > 0 ? '▶ Devam et' : '▶ Oynat';
-    go.onclick = () => castEntry(it);
-    acts.append(go);
-    if (it.pos > 0) {
-      const restart = document.createElement('button');
-      restart.type = 'button'; restart.className = 'sm';
-      restart.textContent = '⏮ Baştan';
-      restart.onclick = () => castEntry(it, 0);
-      acts.append(restart);
-    }
-    const del = document.createElement('button');
-    del.type = 'button'; del.className = 'sm';
-    del.textContent = 'Kaldır';
-    del.onclick = () => removeHistoryItem(it);
-    acts.append(del);
-    li.append(acts);
-    ul.append(li);
+    const wrap = document.createElement('li'); wrap.className = 'h-group';
+    const head = document.createElement('button');
+    head.type = 'button'; head.className = 'h-group-head';
+    const collapsed = collapsedGroups.has(g.key);
+    const arrow = document.createElement('span'); arrow.className = 'h-group-arrow';
+    arrow.textContent = collapsed ? '▸' : '▾';
+    const main = document.createElement('span'); main.className = 'h-group-main';
+    const title = document.createElement('span'); title.className = 'h-group-title';
+    title.textContent = g.series.title;
+    const sub = document.createElement('span'); sub.className = 'h-group-sub';
+    const favCount = g.items.filter((x) => x.favorite).length;
+    sub.textContent = [g.series.source, g.items.length + ' bölüm',
+                       favCount ? '★ ' + favCount : ''].filter(Boolean).join(' · ');
+    main.append(title, sub);
+    head.append(arrow, main);
+    head.onclick = () => {
+      if (collapsedGroups.has(g.key)) collapsedGroups.delete(g.key);
+      else collapsedGroups.add(g.key);
+      renderHistory();
+    };
+    const body = document.createElement('div');
+    body.className = 'h-group-body' + (collapsed ? ' hidden' : '');
+    for (const ep of g.items) body.append(buildHistoryCard(ep, 'div'));
+    wrap.append(head, body);
+    ul.append(wrap);
   }
 }
 

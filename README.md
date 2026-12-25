@@ -54,6 +54,7 @@ Arka plan ve TV testleri: `../tv_cast_probe/README.md`.
 4. **Kaldığın yerden devam:** her link için konum kaydedilir (`data/state.json`); aynı link
    tekrar gönderilince oradan başlar. Son izlenenler listesinde arama, filtre (devam edenler /
    favoriler), favoriye ekleme, baştan oynatma, tek kayıt kaldırma ve tümünü temizleme vardır.
+   Aynı dizinin aynı kaynaktan gelen bölümleri listede dizi bazlı gruplanır (aç/kapa).
 5. **Link yapıştırma:** yt-dlp'nin tanıdığı sitelerin yanında, gömülü oynatıcılı sayfalar da
    `app/pageextract.py` ile taranır (iframe'ler, JS içindeki m3u8/mp4 adresleri ve CryptoJS ile
    şifrelenmiş oynatıcı kodları). Doğrudan `.m3u8` / `.mp4` linkleri de yapıştırılabilir.
@@ -99,6 +100,7 @@ Doğrudan `.m3u8` / `.mp4` linkleri yt-dlp'ye uğramadan oynatılır.
 | `app/main.py` | FastAPI uygulaması, WebSocket hub, `/api/cast` |
 | `app/resolver.py` | yt-dlp + genel sayfa tarayıcı ile link çözümleme, format seçimi |
 | `app/pageextract.py` | Gömülü oynatıcı/iframe/CryptoJS tarama ve medya adayı doğrulama |
+| `app/series.py` | Geçmişte dizi/bölüm gruplama için başlık ve URL ayrıştırma |
 | `app/proxy.py` | Medya proxy'si, m3u8 yeniden yazımı |
 | `app/store.py` | Geçmiş ve kaldığın yer (`data/state.json`) |
 | `app/static/tv.*` | TV alıcı sayfası |
