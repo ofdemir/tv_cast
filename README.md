@@ -74,6 +74,19 @@ Kullanım: sitede videoyu oynatmaya başlat → simgede sayı rozeti çıkar →
 sayfa adresine göre hatırlanır. Listede biriken linkler işe yaramazsa **🧹 Listeyi temizle** ile
 o sekmenin keşfedilmiş video listesini sıfırlayabilirsin (rozet de temizlenir).
 
+Yalnızca ses (mp3/m4a/aac, `audio/*` içerikler, ses HLS'i) ya da yalnızca görüntü taşıyan
+akışlar listeye eklenmez: HLS ana listeleri indirilip `CODECS` / `AUDIO` grupları incelenir,
+tek izli varyantlar ve ayrı ses/video listeleri elenir. HLS olduğu bilinen bir linkin listesi
+indirilemezse (ör. ağ hatası) kaybolmasın diye yine gösterilir. Düz mp4 dosyalarının içinde ses
+olup olmadığı ağdan anlaşılamadığı için bu ayrım yalnızca HLS akışlarında geçerlidir.
+
+Uzantısı `.m3u8` olmayan ya da yanlış content-type ile sunulan listeler de bulunur: şüpheli
+görünen GET yanıtlarının ilk baytları bir kez kontrol edilir, `#EXTM3U` ile başlıyorsa HLS
+olarak listeye eklenir (ör. jwplayer `type: mpegurl` ile uzantısız bir adres yüklediğinde).
+Kontrol, isteği yapan karenin (iframe) içinde yapılır; böylece tarayıcı doğru `Referer`'ı
+gönderir. Bazı sunucular `Referer` olmadan liste yerine hata sayfası döndürdüğü için bu şart
+(eklentinin kendi arka planından yapılan isteklerde `Referer` gönderilemiyor).
+
 Gelişmiş: bazı gömülü oynatıcılar belirli bir `Referer` ister; kumandadaki "Gelişmiş" alanından verilebilir.
 Doğrudan `.m3u8` / `.mp4` linkleri yt-dlp'ye uğramadan oynatılır.
 

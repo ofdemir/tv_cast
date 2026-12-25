@@ -3,8 +3,9 @@
 /p/<sid>/<ad>?u=<kaynak>
   sid: çözümleme sırasında kaydedilen başlık seti (Referer, UA, ...). Bilinmeyen sid reddedilir,
   böylece proxy rastgele bir açık aktarıcı olmaz.
-  m3u8 (uzantı, content-type veya içerik '#EXTM3U' ile başlıyorsa) içindeki tüm linkler
-  yeniden /p/<sid>/... olarak yazılır.
+  m3u8 (içeriği '#EXTM3U' ile başlıyorsa) içindeki tüm linkler
+  yeniden /p/<sid>/... olarak yazılır. Karar içeriğe göre verilir; content-type/uzantı
+  yanıltıcı olabilir (bazı sunucular listeyi text/html, TS parçalarını x-mpegURL döner).
 """
 import os
 import re
@@ -77,16 +78,17 @@ class Proxy:
         except httpx.HTTPError as e:
             return Response(f"kaynak hatası: {e!r}", status_code=502)
 
-        ctype = upstream.headers.get("content-type", "")
-        maybe_playlist = "mpegurl" in ctype.lower() or _ext(src) == ".m3u8"
         it = upstream.aiter_raw()
-        first = b""
+        head = b""
         if request.method != "HEAD" and upstream.status_code < 400:
+            # Karar içeriğe göre verilir: bazı sunucular playlist'i text/html,
+            # TS parçalarını application/x-mpegURL diye etiketliyor; içerik önceliklidir.
             async for chunk in it:
-                first = chunk
-                break
-            if maybe_playlist or first.lstrip(b"\xef\xbb\xbf \r\n")[:7] == b"#EXTM3U":
-                body = first + b"".join([c async for c in it])
+                head += chunk
+                if len(head) >= 64:
+                    break
+            if head.lstrip(b"\xef\xbb\xbf \t\r\n")[:7] == b"#EXTM3U":
+                body = head + b"".join([c async for c in it])
                 await upstream.aclose()
                 text = self.rewrite(body.decode("utf-8", "replace"), str(upstream.url), sid)
                 return Response(text, media_type=HLS_MIME,
@@ -95,8 +97,8 @@ class Proxy:
         out_headers = {h: upstream.headers[h] for h in PASS_HEADERS if h in upstream.headers}
 
         async def body():
-            if first:
-                yield first
+            if head:
+                yield head
             async for chunk in it:
                 yield chunk
 
