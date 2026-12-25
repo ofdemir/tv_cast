@@ -52,9 +52,13 @@ Arka plan ve TV testleri: `../tv_cast_probe/README.md`.
 2. Telefonda QR'ı okut (ya da `http://<pi-ip>/`), izlemek istediğin sayfanın linkini yapıştır → **TV'de oynat**.
 3. Kontroller: ±10/±30 sn, sürgüyle sarma, oynat/duraklat, ses, durdur, baştan başla.
 4. **Kaldığın yerden devam:** her link için konum kaydedilir (`data/state.json`); aynı link
-   tekrar gönderilince oradan başlar.
-5. **TV kumandası** da çalışır: OK = oynat/duraklat (ses kapalıysa açar), ←/→ = 10 sn, ↑/↓ = 60 sn.
-6. **Bilgisayardan tek tık:** kumanda sayfasındaki "📺 TV'ye gönder" bookmarklet'ini yer imleri
+   tekrar gönderilince oradan başlar. Son izlenenler listesinde arama, filtre (devam edenler /
+   favoriler), favoriye ekleme, baştan oynatma, tek kayıt kaldırma ve tümünü temizleme vardır.
+5. **Link yapıştırma:** yt-dlp'nin tanıdığı sitelerin yanında, gömülü oynatıcılı sayfalar da
+   `app/pageextract.py` ile taranır (iframe'ler, JS içindeki m3u8/mp4 adresleri ve CryptoJS ile
+   şifrelenmiş oynatıcı kodları). Doğrudan `.m3u8` / `.mp4` linkleri de yapıştırılabilir.
+6. **TV kumandası** da çalışır: OK = oynat/duraklat (ses kapalıysa açar), ←/→ = 10 sn, ↑/↓ = 60 sn.
+7. **Bilgisayardan tek tık:** kumanda sayfasındaki "📺 TV'ye gönder" bookmarklet'ini yer imleri
    çubuğuna sürükle. Ayrıca `http://<pi-ip>/?cast=<link>` adresi de linki doğrudan gönderir.
 
 ## Chrome eklentisi (bot korumalı siteler için)
@@ -93,7 +97,8 @@ Doğrudan `.m3u8` / `.mp4` linkleri yt-dlp'ye uğramadan oynatılır.
 | Dosya | İş |
 |---|---|
 | `app/main.py` | FastAPI uygulaması, WebSocket hub, `/api/cast` |
-| `app/resolver.py` | yt-dlp ile link çözümleme, format seçimi |
+| `app/resolver.py` | yt-dlp + genel sayfa tarayıcı ile link çözümleme, format seçimi |
+| `app/pageextract.py` | Gömülü oynatıcı/iframe/CryptoJS tarama ve medya adayı doğrulama |
 | `app/proxy.py` | Medya proxy'si, m3u8 yeniden yazımı |
 | `app/store.py` | Geçmiş ve kaldığın yer (`data/state.json`) |
 | `app/static/tv.*` | TV alıcı sayfası |

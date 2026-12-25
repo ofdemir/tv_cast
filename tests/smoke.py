@@ -3,9 +3,12 @@
 Ağ erişimi gerektirmez (doğrudan .m3u8 linki yt-dlp'ye uğramaz).
   python tests/smoke.py
 """
+import asyncio
 import os
 import sys
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["TVCAST_DATA"] = tempfile.mkdtemp()
@@ -13,9 +16,68 @@ os.environ["TVCAST_DATA"] = tempfile.mkdtemp()
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.pageextract import cryptojs_decrypt, find_video  # noqa: E402
+from app.resolver import normalize_url  # noqa: E402
+
+
+class _LocalHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == "/page":
+            body = (b"<html><head><title>Deneme Video</title></head><body>"
+                    b"<iframe src=\"/player\"></iframe></body></html>")
+            ctype = "text/html; charset=utf-8"
+        elif self.path == "/player":
+            body = (b"<html><body><script>var p = jwplayer.setup({file: '/stream/master', "
+                    b"type: 'application/vnd.apple.mpegurl'});</script></body></html>")
+            ctype = "text/html; charset=utf-8"
+        elif self.path in ("/stream/master", "/stream/index.m3u8"):
+            if not self.headers.get("Referer"):
+                self.send_response(403)
+                self.end_headers()
+                return
+            body = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n/stream/index.m3u8\n"
+            ctype = "application/vnd.apple.mpegurl"
+        else:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def test_page_extractor():
+    # CryptoJS AES (OpenSSL Salted__) çözümü
+    cipher = ("U2FsdGVkX1//7yxKr6uSOvMWK6qnKxJQezdeAEUGNG+5d76ohbVUwef/WRIy71BQgPFhV7p/"
+              "wLtGJFQDy+mWko+DxJOeFzkb+3C6BKymCuE=")
+    plain = cryptojs_decrypt(cipher, "testkey")
+    assert plain and "/media/film.mp4" in plain, plain
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LocalHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        found = asyncio.run(find_video(base + "/page"))
+        assert found, "iframe içindeki akış bulunamadı"
+        media_url, kind, title, headers = found
+        assert media_url == base + "/stream/master" and kind == "hls", found
+        assert title == "Deneme Video", title
+        assert headers.get("Referer") == base + "/player", headers
+
+        assert normalize_url("  bak https://ornek.com/izle/1  ") == "https://ornek.com/izle/1"
+        assert normalize_url("www.ornek.com/izle/1") == "https://www.ornek.com/izle/1"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def main():
+    test_page_extractor()
     with TestClient(app) as c:
         for path in ("/", "/tv", "/qr.svg", "/static/tv.js", "/static/remote.js",
                      "/static/vendor/hls.min.js", "/api/state", "/api/history"):
@@ -41,6 +103,21 @@ def main():
 
         hist = c.get("/api/history").json()
         assert hist and hist[0]["url"] == "https://example.com/izle/1", hist
+
+        # Favori, tek kayıt kaldırma ve tümünü temizleme
+        r = c.post("/api/history/favorite", json={"url": hist[0]["url"], "favorite": True})
+        assert r.status_code == 200 and r.json()["ok"], r.text
+        hist = c.get("/api/history").json()
+        assert hist[0]["favorite"] is True and hist[0]["kind"] == "hls", hist
+        r = c.post("/api/history/favorite", json={"url": "https://yok.example/", "favorite": True})
+        assert r.status_code == 404, r.text
+        r = c.delete("/api/history/item", params={"url": hist[0]["url"]})
+        assert r.status_code == 200, r.text
+        assert c.get("/api/history").json() == []
+        c.post("/api/cast", json={"url": "https://example.com/video/index.m3u8"})
+        assert len(c.get("/api/history").json()) == 1
+        assert c.delete("/api/history").status_code == 200
+        assert c.get("/api/history").json() == []
 
         r = c.post("/api/cast", json={"url": "dosya://yok"})
         assert r.status_code == 422, r.text

@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .proxy import Proxy
-from .resolver import ResolveError, resolve
+from .resolver import ResolveError, normalize_url, resolve
 from .store import Store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -164,17 +164,19 @@ async def cast(req: CastReq):
         return JSONResponse({"ok": False, "error": hub.error}, status_code=500)
 
     sid = proxy.register(r.headers)
-    page_url = (req.page or req.url).strip()
+    page_url = (req.page or normalize_url(req.url)).strip()
     media = req.url.strip() if req.page else None  # eklentiden gelen doğrudan link
     title = (req.title or "").strip() or r.title
     start = req.start if req.start is not None else (store.position(page_url) or 0)
+    extractor = "eklenti" if media else r.extractor
     hub.now = {"id": secrets.token_hex(4), "page_url": page_url, "media": media, "title": title,
                "kind": r.kind, "src": proxy.url(sid, r.url), "start": start,
-               "extractor": "eklenti" if media else r.extractor, "referer": req.referer,
+               "extractor": extractor, "referer": req.referer,
                "user_agent": req.user_agent}
     hub.busy, hub.tv = None, {}
-    store.add_history({"url": page_url, "media": media, "kind": req.kind, "title": title,
-                       "referer": req.referer, "user_agent": req.user_agent})
+    store.add_history({"url": page_url, "media": media, "kind": req.kind or r.kind,
+                       "extractor": extractor, "title": title, "referer": req.referer,
+                       "user_agent": req.user_agent})
     await hub.to_tvs(hub.load_msg())
     await hub.broadcast_state()
     return {"ok": True, "title": title, "kind": r.kind, "start": start,
@@ -188,7 +190,37 @@ async def health():
 
 @app.get("/api/history")
 async def history():
-    return [{**e, "pos": store.position(e["url"])} for e in store.history]
+    out = []
+    for e in store.history:
+        info = store.position_info(e["url"]) or {}
+        out.append({**e, "favorite": bool(e.get("favorite")),
+                    "pos": info.get("t"), "dur": info.get("d")})
+    out.sort(key=lambda e: (not e["favorite"], -e.get("ts", 0)))
+    return out
+
+
+class FavoriteReq(BaseModel):
+    url: str
+    favorite: bool = True
+
+
+@app.post("/api/history/favorite")
+async def history_favorite(req: FavoriteReq):
+    if not store.set_favorite(req.url, req.favorite):
+        return JSONResponse({"ok": False, "error": "Kayıt bulunamadı"}, status_code=404)
+    return {"ok": True}
+
+
+@app.delete("/api/history/item")
+async def history_remove(url: str):
+    store.remove_history(url)
+    return {"ok": True}
+
+
+@app.delete("/api/history")
+async def history_clear():
+    store.clear_history()
+    return {"ok": True}
 
 
 @app.get("/api/state")

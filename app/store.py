@@ -28,6 +28,9 @@ class Store:
         p = self.data["positions"].get(key)
         return p["t"] if p else None
 
+    def position_info(self, key: str) -> dict | None:
+        return self.data["positions"].get(key)
+
     def set_position(self, key: str, t: float, duration: float | None):
         pos = self.data["positions"]
         if t < 30 or (duration and t > duration - 90):
@@ -42,13 +45,39 @@ class Store:
             self.maybe_save()
 
     def add_history(self, entry: dict):
+        old = next((e for e in self.history if e.get("url") == entry["url"]), None)
+        favorite = bool(old and old.get("favorite"))
         h = [e for e in self.history if e.get("url") != entry["url"]]
-        h.insert(0, {**entry, "ts": int(time.time())})
+        h.insert(0, {**entry, "favorite": favorite, "ts": int(time.time())})
         self.data["history"] = h[:MAX_HISTORY]
         keep = {e["url"] for e in self.data["history"]}
         self.data["positions"] = {k: v for k, v in self.data["positions"].items() if k in keep}
         self._dirty = True
         self.save()
+
+    def remove_history(self, url: str):
+        before = len(self.history)
+        self.data["history"] = [e for e in self.history if e.get("url") != url]
+        self.data["positions"].pop(url, None)
+        if len(self.data["history"]) != before:
+            self._dirty = True
+            self.save()
+
+    def clear_history(self):
+        if self.history or self.data["positions"]:
+            self.data["history"] = []
+            self.data["positions"] = {}
+            self._dirty = True
+            self.save()
+
+    def set_favorite(self, url: str, favorite: bool) -> bool:
+        for e in self.history:
+            if e.get("url") == url:
+                e["favorite"] = bool(favorite)
+                self._dirty = True
+                self.save()
+                return True
+        return False
 
     def maybe_save(self):
         if time.time() - self._last_save >= SAVE_EVERY:
