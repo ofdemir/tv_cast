@@ -78,6 +78,7 @@ class Proxy:
         except httpx.HTTPError as e:
             return Response(f"kaynak hatası: {e!r}", status_code=502)
 
+        ctype = upstream.headers.get("content-type", "")
         it = upstream.aiter_raw()
         head = b""
         if request.method != "HEAD" and upstream.status_code < 400:
@@ -95,6 +96,10 @@ class Proxy:
                                 headers={"Cache-Control": "no-store"})
 
         out_headers = {h: upstream.headers[h] for h in PASS_HEADERS if h in upstream.headers}
+        if request.method != "HEAD" and ctype and "mpegurl" in ctype.lower():
+            # Yanlışlıkla m3u8 content-type'ı verilen TS/ikili parça
+            out_headers["content-type"] = ("video/mp2t" if head[:1] == b"\x47"
+                                           else "application/octet-stream")
 
         async def body():
             if head:

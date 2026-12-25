@@ -31,6 +31,19 @@
   #osd .bar div { height: 100%; width: 0; background: var(--accent); }
   #osd .icon { width: 2.4vw; text-align: center; }
 
+  #nextOverlay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+                 width: min(72vw, 64vw); padding: 3vw 3.5vw; border-radius: 1.4vw;
+                 background: rgba(15,17,24,.94); border: .15vw solid rgba(255,179,0,.55);
+                 text-align: center; }
+  #nextOverlay .label { font-size: 1.6vw; color: var(--dim); text-transform: uppercase;
+                         letter-spacing: .12em; margin-bottom: 1vw; }
+  #nextOverlay .title { font-size: 2.7vw; font-weight: 700; margin-bottom: 1.2vw; }
+  #nextOverlay .count { font-size: 2vw; color: var(--accent); margin-bottom: 2vw; }
+  #nextOverlay .actions { display: flex; justify-content: center; gap: 1.5vw; }
+  #nextOverlay button { font: inherit; font-size: 1.7vw; padding: 1vw 2vw; border: 0;
+                        border-radius: .8vw; background: #2b303c; color: var(--fg); cursor: pointer; }
+  #nextOverlay button.primary { background: var(--accent); color: #1a1300; font-weight: 700; }
+
   #toast { position: fixed; top: 3vw; left: 50%; transform: translateX(-50%); padding: 1vw 2vw;
            background: rgba(20,20,20,.9); border-radius: .8vw; font-size: 1.7vw; max-width: 70vw; text-align: center; }
   #toast.err { color: var(--bad); }
@@ -60,6 +73,16 @@
     <span id="osdCur">0:00</span>
     <div class="bar"><div id="osdBar"></div></div>
     <span id="osdDur">0:00</span>
+  </div>
+</div>
+
+<div id="nextOverlay" class="hidden">
+  <div class="label">Sonraki bölüm</div>
+  <div class="title" id="nextTitle"></div>
+  <div class="count" id="nextCount"></div>
+  <div class="actions">
+    <button class="primary" id="nextGo" type="button">⏭ Sonraki bölüm</button>
+    <button id="nextCancel" type="button">Vazgeç</button>
   </div>
 </div>
 

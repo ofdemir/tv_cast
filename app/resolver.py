@@ -5,6 +5,8 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 
+from .pageextract import find_video
+
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/129.0 Safari/537.36")
 
@@ -50,9 +52,22 @@ def base_headers(referer=None, user_agent=None):
     return h
 
 
+def normalize_url(raw: str) -> str:
+    """Paylaşım metninden linki ayıklar; şemasız linklere https:// ekler."""
+    s = (raw or "").strip()
+    m = re.search(r"https?://[^\s<>\"']+", s, re.I)
+    if m:
+        return m.group(0).rstrip("),.;!?")
+    if "://" not in s:
+        m = re.search(r"(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[^\s<>\"']*)?", s, re.I)
+        if m:
+            return "https://" + m.group(0).rstrip("),.;!?")
+    return s
+
+
 async def resolve(url: str, referer: str | None = None, kind: str | None = None,
                   user_agent: str | None = None) -> Resolved:
-    url = url.strip()
+    url = normalize_url(url)
     if not re.match(r"https?://", url):
         raise ResolveError("Geçerli bir http(s) linki değil")
     path = urllib.parse.urlparse(url).path
@@ -61,7 +76,26 @@ async def resolve(url: str, referer: str | None = None, kind: str | None = None,
     if kind:
         title = urllib.parse.unquote(os.path.basename(path)) or url
         return Resolved(url, kind, title, base_headers(referer, user_agent))
-    return await asyncio.to_thread(_ytdlp, url, referer)
+
+    ytdlp_err: ResolveError | None = None
+    try:
+        return await asyncio.to_thread(_ytdlp, url, referer)
+    except ResolveError as e:
+        ytdlp_err = e
+
+    # yt-dlp tanımadıysa sayfayı/iframe'lerini tara (gömülü oynatıcılar için)
+    found = await find_video(url, referer, user_agent)
+    if found:
+        media_url, media_kind, title, headers = found
+        return Resolved(media_url, media_kind, title, headers, extractor="sayfa")
+
+    if ytdlp_err and "Bu site desteklenmiyor" in str(ytdlp_err):
+        raise ResolveError(
+            "Bu sayfada sunucudan oynatılabilir video bulunamadı. Doğrudan "
+            ".m3u8/.mp4 linkini yapıştırmayı ya da Chrome eklentisini kullanmayı dene.")
+    if ytdlp_err:
+        raise ytdlp_err
+    raise ResolveError("Sayfada oynatılabilir video bulunamadı")
 
 
 def _clean_error(msg: str) -> str:
@@ -75,6 +109,13 @@ def _clean_error(msg: str) -> str:
     return msg.strip()[:300]
 
 
+class _QuietLogger:
+    def debug(self, msg):
+        pass
+
+    info = warning = error = debug
+
+
 def _ytdlp(url: str, referer: str | None) -> Resolved:
     from yt_dlp import YoutubeDL
     from yt_dlp.utils import DownloadError
@@ -82,6 +123,7 @@ def _ytdlp(url: str, referer: str | None) -> Resolved:
     opts = {
         "quiet": True,
         "no_warnings": True,
+        "logger": _QuietLogger(),
         "skip_download": True,
         "noplaylist": True,
         "format": FORMAT,

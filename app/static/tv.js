@@ -9,6 +9,8 @@ let current = null;   // {id, src, kind, title, start}
 let netRetries = 0;
 let osdTimer = null;
 let toastTimer = null;
+let nextInfo = null;
+let nextTickTimer = null;
 
 $('remoteUrl').textContent = location.origin + '/';
 fetch('/api/health').then((r) => r.json()).then((h) => { $('ver').textContent = h.version; }).catch(() => {});
@@ -26,6 +28,7 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.type === 'load') load(m);
     else if (m.type === 'cmd') command(m.action, m.value);
+    else if (m.type === 'next') handleNext(m);
   };
 }
 
@@ -52,9 +55,37 @@ function teardown() {
   video.load();
 }
 
+function handleNext(m) {
+  if (!m || !m.active || !m.deadline) {
+    nextInfo = null;
+    if (nextTickTimer) { clearInterval(nextTickTimer); nextTickTimer = null; }
+    $('nextOverlay').classList.add('hidden');
+    return;
+  }
+  nextInfo = m;
+  $('nextTitle').textContent = m.title || 'Sonraki bölüm';
+  $('nextOverlay').classList.remove('hidden');
+  const tick = () => {
+    if (!nextInfo) return;
+    const rem = Math.max(0, Math.ceil(nextInfo.deadline - Date.now() / 1000));
+    $('nextCount').textContent = rem > 0
+      ? rem + ' sn içinde otomatik başlayacak'
+      : 'Başlatılıyor…';
+    if (rem <= 0 && nextTickTimer) { clearInterval(nextTickTimer); nextTickTimer = null; }
+  };
+  if (nextTickTimer) clearInterval(nextTickTimer);
+  tick();
+  nextTickTimer = setInterval(tick, 250);
+}
+
+function sendTvNext(action) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: action }));
+}
+
 function load(m) {
   // WebSocket yeniden bağlandığında aynı içerik tekrar gelir; oynuyorsa dokunma
   if (current && current.id === m.id && !current.error) return;
+  handleNext({ active: false });
   teardown();
   current = Object.assign({}, m, { error: null });
   netRetries = 0;
@@ -172,6 +203,11 @@ video.addEventListener('seeking', () => spinner(true));
 video.addEventListener('pause', () => { showOsd(); sendStatus(); });
 video.addEventListener('play', () => { showOsd(); sendStatus(); });
 video.addEventListener('ended', () => { showOsd(); sendStatus(); });
+$('nextGo').onclick = () => sendTvNext('next');
+$('nextCancel').onclick = () => {
+  handleNext({ active: false });
+  sendTvNext('cancel_next');
+};
 video.addEventListener('error', () => {
   if (!hls && current) fail('Video hatası (kod ' + (video.error ? video.error.code : '?') + ')');
 });
