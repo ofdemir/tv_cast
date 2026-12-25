@@ -40,6 +40,10 @@ class _LocalHandler(BaseHTTPRequestHandler):
                 return
             body = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n/stream/index.m3u8\n"
             ctype = "application/vnd.apple.mpegurl"
+        elif self.path == "/seg-mislabeled.png":
+            # Bazı CDN'ler TS parçasına yanlışlıkla m3u8 content-type'ı veriyor
+            body = b"\x47" + b"\x11\x12\x13" * 2000
+            ctype = "application/x-mpegURL"
         else:
             self.send_response(404)
             self.end_headers()
@@ -76,8 +80,30 @@ def test_page_extractor():
         server.server_close()
 
 
+def test_proxy_passthrough():
+    from app.main import proxy
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _LocalHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        with TestClient(app) as c:
+            sid = proxy.register({"Referer": base + "/page"})
+            r = c.get(f"/p/{sid}/seg.png", params={"u": base + "/seg-mislabeled.png"})
+            assert r.status_code == 200, r.status_code
+            assert r.content == b"\x47" + b"\x11\x12\x13" * 2000, len(r.content)
+            assert r.headers["content-type"] == "video/mp2t", r.headers
+            r = c.get(f"/p/{sid}/m.m3u8", params={"u": base + "/stream/master"})
+            assert r.status_code == 200 and "#EXTM3U" in r.text, r.text
+            assert "/p/" in r.text, r.text
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def main():
     test_page_extractor()
+    test_proxy_passthrough()
     with TestClient(app) as c:
         for path in ("/", "/tv", "/qr.svg", "/static/tv.js", "/static/remote.js",
                      "/static/vendor/hls.min.js", "/api/state", "/api/history"):

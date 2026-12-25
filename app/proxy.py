@@ -78,14 +78,19 @@ class Proxy:
             return Response(f"kaynak hatası: {e!r}", status_code=502)
 
         ctype = upstream.headers.get("content-type", "")
-        maybe_playlist = "mpegurl" in ctype.lower() or _ext(src) == ".m3u8"
         it = upstream.aiter_raw()
         first = b""
+        playlist = False
         if request.method != "HEAD" and upstream.status_code < 400:
+            # İlk parçayı topla: gerçekten m3u8 mi, yoksa yanlış content-type'la
+            # gelen video parçası mı? (bazı CDN'ler .png parçalarına
+            # application/x-mpegURL diyebiliyor; içeriği #EXTM3U değilse dokunma)
             async for chunk in it:
-                first = chunk
-                break
-            if maybe_playlist or first.lstrip(b"\xef\xbb\xbf \r\n")[:7] == b"#EXTM3U":
+                first += chunk
+                if len(first) >= 16:
+                    break
+            playlist = first.lstrip(b"\xef\xbb\xbf \r\n\t")[:7] == b"#EXTM3U"
+            if playlist:
                 body = first + b"".join([c async for c in it])
                 await upstream.aclose()
                 text = self.rewrite(body.decode("utf-8", "replace"), str(upstream.url), sid)
@@ -93,6 +98,10 @@ class Proxy:
                                 headers={"Cache-Control": "no-store"})
 
         out_headers = {h: upstream.headers[h] for h in PASS_HEADERS if h in upstream.headers}
+        if request.method != "HEAD" and ctype and "mpegurl" in ctype.lower() and not playlist:
+            # Yanlışlıkla m3u8 content-type'ı verilen TS/ikili parça
+            out_headers["content-type"] = ("video/mp2t" if first[:1] == b"\x47"
+                                           else "application/octet-stream")
 
         async def body():
             if first:
